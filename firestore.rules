@@ -1,0 +1,136 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Catch-all: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() { return request.auth != null; }
+    function isEmailVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isAdmin() { 
+      return isSignedIn() && (
+        request.auth.token.email == 'bipinpangeni58@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      ); 
+    }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    // --- Entity Validators (Hardened) ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['name', 'email', 'role']) 
+        && data.keys().size() <= 12
+        && data.name is string && data.name.size() > 0
+        && data.email is string && data.email.size() > 0
+        && data.role in ['guest', 'host', 'admin']
+        && (data.get('phone', '') is string)
+        && (data.get('updatedAt', '') is string)
+        && (data.get('photoURL', '') is string)
+        && (data.get('createdAt', '') is string);
+    }
+
+    function isValidProperty(data) {
+      return data.keys().hasAll(['title', 'price_per_night', 'latitude', 'longitude', 'location_text', 'status', 'owner_id'])
+        && data.title is string && data.title.size() > 0
+        && data.price_per_night is number && data.price_per_night >= 0
+        && data.latitude is number && data.longitude is number
+        && data.location_text is string && data.location_text.size() > 0
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.owner_id is string && data.owner_id == request.auth.uid;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll(['propertyId', 'guestId', 'hostId', 'checkIn', 'checkOut', 'price', 'status'])
+        && data.propertyId is string && data.guestId is string && data.hostId is string
+        && data.guestId == request.auth.uid
+        && data.checkIn is string && data.checkOut is string
+        && data.price is number && data.price >= 0
+        && data.status in ['pending', 'confirmed', 'cancelled'];
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['propertyId', 'userId', 'userName', 'rating', 'comment', 'createdAt'])
+        && data.propertyId is string
+        && data.userId is string && data.userId == request.auth.uid
+        && data.userName is string
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() <= 1000
+        && data.createdAt is string;
+    }
+
+    // --- Collection Rules ---
+
+    // USERS
+    match /users/{userId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && request.auth.token.email == 'bipinpangeni58@gmail.com';
+      allow create: if isOwner(userId) && isValidUser(incoming());
+      allow update: if (isOwner(userId) || isAdmin()) && isValidUser(incoming())
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'updatedAt', 'photoURL', 'displayName'])
+        );
+      allow delete: if isAdmin();
+    }
+
+    // PROPERTIES
+    match /properties/{propertyId} {
+      allow get, list: if true; // Publicly viewable
+      allow create: if isSignedIn() && isEmailVerified() && isValidProperty(incoming()) && isValidId(propertyId);
+      allow update: if (isOwner(existing().owner_id) || isAdmin()) 
+        && (
+          // Host updating details
+          (isOwner(existing().owner_id) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'price_per_night', 'images', 'location_text', 'type']))
+          ||
+          // Admin updating status
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+        );
+      allow delete: if (isOwner(existing().owner_id) || isAdmin());
+    }
+
+    // BOOKINGS
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && (isOwner(existing().guestId) || isOwner(existing().hostId) || isAdmin());
+      allow list: if isSignedIn() && (
+        request.auth.uid == resource.data.guestId || 
+        request.auth.uid == resource.data.hostId || 
+        request.auth.token.email == 'bipinpangeni58@gmail.com'
+      );
+      allow create: if isSignedIn() && isValidBooking(incoming()) && isValidId(bookingId)
+        && exists(/databases/$(database)/documents/properties/$(incoming().propertyId));
+      allow update: if (isOwner(existing().guestId) || isOwner(existing().hostId) || isAdmin())
+        && (
+          // Guest can cancel IF it's not already completed/cancelled
+          (isOwner(existing().guestId) && existing().status in ['pending', 'confirmed'] && incoming().diff(existing()).affectedKeys().hasOnly(['status']) && incoming().status == 'cancelled')
+          ||
+          // Host can confirm/reject IF it's pending
+          (isOwner(existing().hostId) && existing().status == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['status']) && incoming().status in ['confirmed', 'cancelled'])
+          ||
+          isAdmin()
+        );
+      allow delete: if isAdmin();
+    }
+
+    // REVIEWS
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if isSignedIn() && isValidReview(incoming());
+      allow update: if isOwner(existing().userId) && isValidReview(incoming());
+      allow delete: if isOwner(existing().userId) || isAdmin();
+    }
+
+    // ADMINS
+    match /admins/{adminId} {
+      allow read: if isSignedIn();
+      allow write: if false; 
+    }
+
+    // PASSWORD RESETS
+    match /password_resets/{requestId} {
+      allow read, write: if true;
+    }
+  }
+}

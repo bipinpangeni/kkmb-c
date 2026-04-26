@@ -1,0 +1,47 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    function isAdmin() {
+      return isAuthenticated() &&
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "bipinpangeni58@gmail.com" && request.auth.token.email_verified == true));
+    }
+    function isHost() {
+      return isAuthenticated() &&
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'host'] || isAdmin());
+    }
+
+    match /properties/{propertyId} {
+      // Anyone can read properties
+      allow read: if true;
+      // Only hosts or admins can create/update properties
+      allow create, update, delete: if isHost();
+    }
+
+    match /users/{userId} {
+      // Users can read their own profile, admins can read all
+      allow read: if isOwner(userId) || isAdmin();
+      // Users can create their own profile, but cannot set themselves as admin unless they are already admin
+      allow create: if isAuthenticated() && isOwner(userId) && 
+        (request.resource.data.role in ['user', 'host'] || isAdmin());
+      allow update: if isAuthenticated() && isOwner(userId) && 
+        (request.resource.data.role == resource.data.role || isAdmin());
+    }
+
+    match /bookings/{bookingId} {
+      // Hosts can read bookings for their properties, guests can read their own bookings
+      allow read: if isAuthenticated() && (resource.data.hostId == request.auth.uid || resource.data.guestId == request.auth.uid || isAdmin());
+      // Guests can create bookings
+      allow create: if isAuthenticated() && request.resource.data.guestId == request.auth.uid;
+      // Hosts can update bookings for their properties (e.g., status)
+      allow update: if isAuthenticated() && resource.data.hostId == request.auth.uid;
+    }
+  }
+}

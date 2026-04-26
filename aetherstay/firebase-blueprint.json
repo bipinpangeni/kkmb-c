@@ -1,0 +1,65 @@
+{
+  "entities": {
+    "Property": {
+      "title": "Property",
+      "description": "A hotel or stay property available for booking",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Name of the property" },
+        "price": { "type": "number", "description": "Price per night" },
+        "rating": { "type": "number", "description": "Average rating" },
+        "location": { "type": "string", "description": "Location description" },
+        "image": { "type": "string", "format": "uri", "description": "Image URL" },
+        "lat": { "type": "number", "description": "Latitude" },
+        "lng": { "type": "number", "description": "Longitude" },
+        "type": { "type": "string", "enum": ["trending", "premium"], "description": "Category of the property" }
+      },
+      "required": ["name", "price", "rating", "location", "image", "lat", "lng", "type"]
+    },
+    "User": {
+      "title": "User",
+      "description": "A registered user of the platform",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "host", "admin"] }
+      },
+      "required": ["email", "role"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "A reservation for a property",
+      "type": "object",
+      "properties": {
+        "propertyId": { "type": "string" },
+        "propertyName": { "type": "string" },
+        "propertyImage": { "type": "string" },
+        "hostId": { "type": "string" },
+        "guestId": { "type": "string" },
+        "guestName": { "type": "string" },
+        "price": { "type": "number" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "checkIn": { "type": "string", "format": "date-time" },
+        "checkOut": { "type": "string", "format": "date-time" },
+        "guests": { "type": "number" }
+      },
+      "required": ["propertyId", "hostId", "guestId", "price", "status"]
+    }
+  },
+  "firestore": {
+    "/properties/{propertyId}": {
+      "schema": { "$ref": "#/entities/Property" },
+      "description": "Collection of all properties"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Collection of users"
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Collection of property bookings"
+    }
+  }
+}

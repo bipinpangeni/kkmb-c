@@ -1,0 +1,7 @@
+{
+  "name": "AetherStay",
+  "description": "A premium, map-first hotel booking platform with a futuristic dark-light hybrid theme and glassmorphism UI.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}

@@ -1,0 +1,10 @@
+name = "aetherstay-v2"
+pages_build_output_dir = "dist"
+compatibility_date = "2024-04-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Add environment variables here or in the Cloudflare Dashboard
+# GMAIL_USER = "..."
+# GMAIL_APP_PASSWORD = "..."
+# GEMINI_API_KEY = "..."
